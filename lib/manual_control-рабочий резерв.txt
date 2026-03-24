@@ -1,0 +1,324 @@
+ import 'package:flutter/material.dart';
+import 'package:webview_flutter/webview_flutter.dart';
+import '../services/udp_service.dart';
+
+class ControlScreen extends StatefulWidget {
+  final String deviceId;
+  final String deviceName;
+
+  const ControlScreen({
+    super.key,
+    required this.deviceId,
+    required this.deviceName,
+  });
+
+  @override
+  State<ControlScreen> createState() => _ControlScreenState();
+}
+
+class _ControlScreenState extends State<ControlScreen> {
+  late final WebViewController _webViewController;
+  final UdpService _udpService = UdpService();
+  bool _isLoading = true;
+
+  bool isHornActive = false;
+  bool isLightsActive = false;
+  bool isRadioActive = false;
+  bool isRecording = false;
+
+  bool forwardPressed = false;
+  bool backwardPressed = false;
+  bool leftPressed = false;
+  bool rightPressed = false;
+
+  final String _streamUrl = 'http://192.168.4.1:81/stream';
+
+  @override
+  void initState() {
+    super.initState();
+    _udpService.start();
+
+    // HTML с правильным отображением на весь экран
+    final String htmlContent = '''
+    <!DOCTYPE html>
+    <html>
+    <head>
+        <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+        <style>
+            * {
+                margin: 0;
+                padding: 0;
+                box-sizing: border-box;
+            }
+            body {
+                background: black;
+                overflow: hidden;
+            }
+            .container {
+                position: fixed;
+                top: 0;
+                left: 0;
+                width: 100%;
+                height: 100%;
+                display: flex;
+                justify-content: center;
+                align-items: center;
+                background: black;
+            }
+            img {
+                width: 100%;
+                height: 100%;
+                object-fit: cover;
+            }
+        </style>
+    </head>
+    <body>
+        <div class="container">
+            <img src="$_streamUrl" />
+        </div>
+    </body>
+    </html>
+    ''';
+
+    _webViewController = WebViewController()
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..setBackgroundColor(const Color(0x00000000))
+      ..setUserAgent('Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36')
+      ..enableZoom(false)
+      ..setNavigationDelegate(
+        NavigationDelegate(
+          onPageStarted: (String url) {
+            setState(() => _isLoading = true);
+            print('📹 WebView загрузка: $url');
+          },
+          onPageFinished: (String url) {
+            setState(() => _isLoading = false);
+            print('✅ WebView загружен');
+          },
+          onWebResourceError: (WebResourceError error) {
+            setState(() => _isLoading = false);
+            print('❌ Ошибка WebView: ${error.description}');
+          },
+        ),
+      )
+      ..loadHtmlString(htmlContent);
+  }
+
+  @override
+  void dispose() {
+    _udpService.dispose();
+    super.dispose();
+  }
+
+  void _sendCommand(String command) {
+    _udpService.sendCommand(command);
+  }
+
+  void _handleMovement(String direction, bool isPressed) {
+    setState(() {
+      switch (direction) {
+        case 'forward': forwardPressed = isPressed; break;
+        case 'backward': backwardPressed = isPressed; break;
+        case 'left': leftPressed = isPressed; break;
+        case 'right': rightPressed = isPressed; break;
+      }
+    });
+
+    String command = 'STOP';
+    if (forwardPressed && leftPressed) command = 'FORWARD_LEFT';
+    else if (forwardPressed && rightPressed) command = 'FORWARD_RIGHT';
+    else if (backwardPressed && leftPressed) command = 'BACKWARD_LEFT';
+    else if (backwardPressed && rightPressed) command = 'BACKWARD_RIGHT';
+    else if (forwardPressed) command = 'FORWARD';
+    else if (backwardPressed) command = 'BACKWARD';
+    else if (leftPressed) command = 'LEFT';
+    else if (rightPressed) command = 'RIGHT';
+
+    _sendCommand(command);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: Stack(
+        children: [
+          // WebView для видео (на весь экран)
+          Positioned.fill(
+            child: WebViewWidget(controller: _webViewController),
+          ),
+
+          // Индикатор загрузки
+          if (_isLoading)
+            Container(
+              color: Colors.black,
+              child: const Center(
+                child: CircularProgressIndicator(color: Color(0xFFFF4444)),
+              ),
+            ),
+
+          // Верхняя панель (полупрозрачная)
+          Positioned(
+            top: 40,
+            left: 20,
+            right: 20,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Container(
+                  decoration: BoxDecoration(
+                    color: Colors.black.withOpacity(0.5),
+                    shape: BoxShape.circle,
+                  ),
+                  child: IconButton(
+                    icon: const Icon(Icons.arrow_back_ios, color: Colors.white),
+                    onPressed: () => Navigator.pop(context),
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withOpacity(0.5),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text(
+                    widget.deviceName.toUpperCase(),
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+                Container(
+                  decoration: BoxDecoration(
+                    color: Colors.black.withOpacity(0.5),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Padding(
+                    padding: EdgeInsets.all(8.0),
+                    child: Icon(Icons.bluetooth, color: Colors.green, size: 20),
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          // Правая панель функциональных кнопок
+          Positioned(
+            right: 16,
+            top: MediaQuery.of(context).size.height * 0.3,
+            child: Column(
+              children: [
+                _buildSideButton(Icons.volume_up, isHornActive, () {
+                  setState(() => isHornActive = !isHornActive);
+                  _sendCommand(isHornActive ? 'HORN_ON' : 'HORN_OFF');
+                }),
+                const SizedBox(height: 12),
+                _buildSideButton(Icons.lightbulb, isLightsActive, () {
+                  setState(() => isLightsActive = !isLightsActive);
+                  _sendCommand(isLightsActive ? 'LIGHTS_ON' : 'LIGHTS_OFF');
+                }),
+                const SizedBox(height: 12),
+                _buildSideButton(Icons.radio, isRadioActive, () {
+                  setState(() => isRadioActive = !isRadioActive);
+                  _sendCommand(isRadioActive ? 'RADIO_ON' : 'RADIO_OFF');
+                }),
+                const SizedBox(height: 12),
+                _buildSideButton(
+                  Icons.fiber_manual_record,
+                  isRecording,
+                  () => setState(() => isRecording = !isRecording),
+                  isRed: true,
+                ),
+              ],
+            ),
+          ),
+
+          // Левая колонка движения
+          Positioned(
+            left: 16,
+            bottom: 80,
+            child: Column(
+              children: [
+                _buildMovementButton(
+                  Icons.keyboard_arrow_up,
+                  onDown: () => _handleMovement('forward', true),
+                  onUp: () => _handleMovement('forward', false),
+                  isPressed: forwardPressed,
+                ),
+                const SizedBox(height: 16),
+                _buildMovementButton(
+                  Icons.keyboard_arrow_down,
+                  onDown: () => _handleMovement('backward', true),
+                  onUp: () => _handleMovement('backward', false),
+                  isPressed: backwardPressed,
+                ),
+              ],
+            ),
+          ),
+
+          // Правая колонка движения
+          Positioned(
+            right: 16,
+            bottom: 80,
+            child: Row(
+              children: [
+                _buildMovementButton(
+                  Icons.keyboard_arrow_left,
+                  onDown: () => _handleMovement('left', true),
+                  onUp: () => _handleMovement('left', false),
+                  isPressed: leftPressed,
+                ),
+                const SizedBox(width: 16),
+                _buildMovementButton(
+                  Icons.keyboard_arrow_right,
+                  onDown: () => _handleMovement('right', true),
+                  onUp: () => _handleMovement('right', false),
+                  isPressed: rightPressed,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSideButton(IconData icon, bool isActive, VoidCallback onTap,
+      {bool isRed = false}) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: isActive
+              ? (isRed ? Colors.red : const Color(0xFFFF4444))
+              : Colors.black.withOpacity(0.6),
+          shape: BoxShape.circle,
+          border: Border.all(color: Colors.white.withOpacity(0.3), width: 1),
+        ),
+        child: Icon(icon, color: Colors.white, size: 24),
+      ),
+    );
+  }
+
+  Widget _buildMovementButton(IconData icon,
+      {VoidCallback? onDown, VoidCallback? onUp, bool isPressed = false}) {
+    return GestureDetector(
+      onTapDown: (_) => onDown?.call(),
+      onTapUp: (_) => onUp?.call(),
+      onTapCancel: () => onUp?.call(),
+      child: Container(
+        width: 60,
+        height: 60,
+        decoration: BoxDecoration(
+          color: isPressed ? const Color(0xFFFF4444) : Colors.black.withOpacity(0.6),
+          borderRadius: BorderRadius.circular(30),
+          border: Border.all(color: Colors.white.withOpacity(0.3), width: 1),
+        ),
+        child: Icon(icon, color: Colors.white, size: 32),
+      ),
+    );
+  }
+}
