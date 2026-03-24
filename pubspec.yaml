@@ -25,6 +25,12 @@ dependencies:
   # UDP для команд
   udp: ^5.0.3
   
+  # HTTP для фото
+  http: ^1.2.2
+  
+  # Сохранение файлов
+  path_provider: ^2.1.5
+  
   # Иконки
   cupertino_icons: ^1.0.8
 

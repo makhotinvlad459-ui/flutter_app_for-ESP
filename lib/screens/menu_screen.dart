@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
+import 'dart:io';
+import 'package:path_provider/path_provider.dart';
+import 'package:permission_handler/permission_handler.dart';
 
-class MenuScreen extends StatelessWidget {
+class MenuScreen extends StatefulWidget {
   final String deviceId;
   final String deviceName;
 
@@ -9,6 +12,67 @@ class MenuScreen extends StatelessWidget {
     required this.deviceId,
     required this.deviceName,
   });
+
+  @override
+  State<MenuScreen> createState() => _MenuScreenState();
+}
+
+class _MenuScreenState extends State<MenuScreen> {
+  int _photoCount = 0;
+  int _videoCount = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadCounts();
+  }
+
+  Future<void> _loadCounts() async {
+    final directory = await getApplicationDocumentsDirectory();
+    final driveBotDir = Directory('${directory.path}/DriveBot');
+
+    if (await driveBotDir.exists()) {
+      final photos = driveBotDir
+          .listSync()
+          .where((file) =>
+              file.path.endsWith('.jpg') || file.path.endsWith('.jpeg'))
+          .length;
+      final videos = driveBotDir
+          .listSync()
+          .where((file) =>
+              file.path.endsWith('.mp4') || file.path.endsWith('.webm'))
+          .length;
+
+      setState(() {
+        _photoCount = photos;
+        _videoCount = videos;
+      });
+    }
+  }
+
+  Future<void> _openFolder() async {
+    final directory = await getApplicationDocumentsDirectory();
+    final driveBotDir = Directory('${directory.path}/DriveBot');
+
+    // Создаем папку если нет
+    if (!await driveBotDir.exists()) {
+      await driveBotDir.create(recursive: true);
+    }
+
+    // Открываем папку (на Android открывается системный проводник)
+    // Для этого нужно добавить зависимость, пока просто показываем путь
+    _showSnackBar('📁 Папка: ${driveBotDir.path}');
+  }
+
+  void _showSnackBar(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: const Color(0xFF8B0000), // темно-красный
+        duration: const Duration(seconds: 3),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -27,7 +91,7 @@ class MenuScreen extends StatelessWidget {
                     const Text(
                       '🚗 DriveBot',
                       style: TextStyle(
-                        color: Color(0xFFFF4444),
+                        color: Color(0xFF8B0000), // темно-красный
                         fontSize: 28,
                         fontWeight: FontWeight.bold,
                       ),
@@ -52,19 +116,18 @@ class MenuScreen extends StatelessWidget {
                   color: const Color(0xFF2A2A2A),
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(
-                      color: const Color(0xFFFF4444)
-                          .withOpacity(0.3)), // Красная рамка
+                      color: const Color(0xFF8B0000).withOpacity(0.3)),
                 ),
                 child: Column(
                   children: [
                     const Icon(
                       Icons.bluetooth_connected,
-                      color: Color(0xFF00FF88),
+                      color: Color(0xFF8B0000), // темно-красный
                       size: 48,
                     ),
                     const SizedBox(height: 10),
                     Text(
-                      deviceName,
+                      widget.deviceName,
                       style: const TextStyle(
                         color: Colors.white,
                         fontSize: 18,
@@ -73,7 +136,7 @@ class MenuScreen extends StatelessWidget {
                     ),
                     const SizedBox(height: 5),
                     Text(
-                      deviceId,
+                      widget.deviceId,
                       style: TextStyle(
                         color: Colors.grey[400],
                         fontSize: 12,
@@ -84,9 +147,76 @@ class MenuScreen extends StatelessWidget {
                 ),
               ),
 
+              const SizedBox(height: 20),
+
+              // Панель статистики
+              GestureDetector(
+                onTap: _openFolder,
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(15),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF2A2A2A),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                        color: const Color(0xFF8B0000).withOpacity(0.3)),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceAround,
+                    children: [
+                      Column(
+                        children: [
+                          const Icon(Icons.photo,
+                              color: Color(0xFF8B0000), size: 28),
+                          const SizedBox(height: 4),
+                          Text(
+                            '$_photoCount',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 18,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          Text(
+                            'Фото',
+                            style: TextStyle(
+                                color: Colors.grey[500], fontSize: 12),
+                          ),
+                        ],
+                      ),
+                      Container(
+                        width: 1,
+                        height: 40,
+                        color: Colors.grey[800],
+                      ),
+                      Column(
+                        children: [
+                          const Icon(Icons.videocam,
+                              color: Color(0xFF8B0000), size: 28),
+                          const SizedBox(height: 4),
+                          Text(
+                            '$_videoCount',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 18,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          Text(
+                            'Видео',
+                            style: TextStyle(
+                                color: Colors.grey[500], fontSize: 12),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+
               const SizedBox(height: 30),
 
-              // Кнопки меню (теперь 3 кнопки)
+              // Кнопки меню
               Expanded(
                 child: GridView.count(
                   crossAxisCount: 2,
@@ -102,8 +232,8 @@ class MenuScreen extends StatelessWidget {
                           context,
                           '/control',
                           arguments: {
-                            'deviceId': deviceId,
-                            'deviceName': deviceName,
+                            'deviceId': widget.deviceId,
+                            'deviceName': widget.deviceName,
                           },
                         );
                       },
@@ -122,9 +252,11 @@ class MenuScreen extends StatelessWidget {
                         _showComingSoon(context);
                       },
                     ),
-                    // Четвертую кнопку просто скрываем (можно закомментировать)
-                    // или оставляем пустую
-                    const SizedBox.shrink(),
+                    _buildMenuItem(
+                      icon: '📁',
+                      title: 'Медиатека',
+                      onTap: _openFolder,
+                    ),
                   ],
                 ),
               ),
@@ -139,7 +271,7 @@ class MenuScreen extends StatelessWidget {
                     Navigator.pop(context);
                   },
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFFFF4444),
+                    backgroundColor: const Color(0xFF8B0000), // темно-красный
                     foregroundColor: Colors.white,
                     padding: const EdgeInsets.symmetric(vertical: 18),
                     shape: RoundedRectangleBorder(
@@ -178,23 +310,22 @@ class MenuScreen extends StatelessWidget {
       onTap: onTap,
       child: Container(
         decoration: BoxDecoration(
-          // Меняем серый фон на темно-красный
-          gradient: LinearGradient(
+          gradient: const LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
             colors: [
-              const Color(0xFF4A1C2C), // Темно-вишневый
-              const Color(0xFF2D0F1A),
+              Color(0xFF4A1C2C), // Темно-вишневый
+              Color(0xFF2D0F1A),
             ],
           ),
           borderRadius: BorderRadius.circular(15),
           border: Border.all(
-            color: Colors.white.withOpacity(0.2),
+            color: const Color(0xFF8B0000).withOpacity(0.5),
             width: 1,
           ),
           boxShadow: [
             BoxShadow(
-              color: const Color(0xFFFF4444).withOpacity(0.2),
+              color: const Color(0xFF8B0000).withOpacity(0.3),
               blurRadius: 8,
               offset: const Offset(0, 4),
             ),
@@ -234,7 +365,7 @@ class MenuScreen extends StatelessWidget {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: const Text('В разработке'),
-        backgroundColor: const Color(0xFFFF4444),
+        backgroundColor: const Color(0xFF8B0000),
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(10),

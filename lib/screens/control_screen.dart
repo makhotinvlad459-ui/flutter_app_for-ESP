@@ -1,8 +1,11 @@
-import 'package:flutter/material.dart';
 import 'dart:async';
+import 'dart:io';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:network_info_plus/network_info_plus.dart';
+import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
 import '../services/udp_service.dart';
 
 class ControlScreen extends StatefulWidget {
@@ -40,6 +43,7 @@ class _ControlScreenState extends State<ControlScreen>
   bool rightPressed = false;
 
   final String _streamUrl = 'http://192.168.4.1:81/stream';
+  final String _captureUrl = 'http://192.168.4.1:81/capture';
 
   @override
   void initState() {
@@ -48,11 +52,8 @@ class _ControlScreenState extends State<ControlScreen>
     _udpService.start();
     _checkWifiAndInit();
 
-    // Держим экран включенным и в полноэкранном режиме
     WidgetsBinding.instance.addPostFrameCallback((_) {
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-      // Запрещаем выключение экрана во время управления
-      SystemChrome.setSystemUIChangeCallback((systemUiChange) async {});
     });
   }
 
@@ -78,8 +79,6 @@ class _ControlScreenState extends State<ControlScreen>
       Future.delayed(const Duration(milliseconds: 500), () {
         _webViewController?.reload();
       });
-      // Возвращаем полноэкранный режим
-      SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     }
   }
 
@@ -147,8 +146,6 @@ class _ControlScreenState extends State<ControlScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _udpService.dispose();
-    // Восстанавливаем обычный режим экрана при выходе
-    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     super.dispose();
   }
 
@@ -160,14 +157,50 @@ class _ControlScreenState extends State<ControlScreen>
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(message),
-        backgroundColor: const Color(0xFFFF4444),
+        backgroundColor: const Color(0xFF8B0000), // темно-красный
         duration: const Duration(seconds: 2),
       ),
     );
   }
 
-  void _takePhoto() async {
-    _showSnackBar('📸 Фото в разработке');
+  // Функция для фото
+  Future<void> _takePhoto() async {
+    if (!_wifiConnected) {
+      _showSnackBar('❌ Нет подключения к WiFi');
+      return;
+    }
+
+    try {
+      _showSnackBar('📸 Делаем фото...');
+
+      final response = await http
+          .get(
+            Uri.parse(_captureUrl),
+          )
+          .timeout(const Duration(seconds: 5));
+
+      if (response.statusCode == 200) {
+        final timestamp = DateTime.now().millisecondsSinceEpoch;
+        final fileName = 'drivebot_$timestamp.jpg';
+
+        // Сохраняем в папку DriveBot
+        final directory = await getApplicationDocumentsDirectory();
+        final driveBotDir = Directory('${directory.path}/DriveBot');
+        if (!await driveBotDir.exists()) {
+          await driveBotDir.create(recursive: true);
+        }
+        final filePath = '${driveBotDir.path}/$fileName';
+        final file = File(filePath);
+        await file.writeAsBytes(response.bodyBytes);
+
+        _showSnackBar('📸 Фото сохранено в папку DriveBot');
+      } else {
+        _showSnackBar('❌ Ошибка: ${response.statusCode}');
+      }
+    } catch (e) {
+      print('Ошибка фото: $e');
+      _showSnackBar('❌ Ошибка: $e');
+    }
   }
 
   void _handleMovement(String direction, bool isPressed) {
@@ -223,7 +256,7 @@ class _ControlScreenState extends State<ControlScreen>
             Container(
               color: Colors.black.withOpacity(0.7),
               child: const Center(
-                child: CircularProgressIndicator(color: Color(0xFFFF4444)),
+                child: CircularProgressIndicator(color: Color(0xFF8B0000)),
               ),
             ),
 
@@ -246,7 +279,7 @@ class _ControlScreenState extends State<ControlScreen>
                         _checkWifiAndInit();
                       },
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFFFF4444),
+                        backgroundColor: const Color(0xFF8B0000),
                       ),
                       child: const Text('ПРОВЕРИТЬ'),
                     ),
@@ -303,7 +336,7 @@ class _ControlScreenState extends State<ControlScreen>
                     color: Colors.black.withOpacity(0.7),
                     borderRadius: BorderRadius.circular(30),
                     border: Border.all(
-                        color: const Color(0xFFFF4444).withOpacity(0.5)),
+                        color: const Color(0xFF8B0000).withOpacity(0.5)),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -462,13 +495,13 @@ class _ControlScreenState extends State<ControlScreen>
         padding: const EdgeInsets.all(8),
         decoration: BoxDecoration(
           color: isActive
-              ? (isRed ? Colors.red : const Color(0xFFFF4444))
+              ? (isRed ? Colors.red : const Color(0xFF8B0000))
               : Colors.transparent,
           shape: BoxShape.circle,
           boxShadow: isActive
               ? [
                   BoxShadow(
-                    color: (isRed ? Colors.red : const Color(0xFFFF4444))
+                    color: (isRed ? Colors.red : const Color(0xFF8B0000))
                         .withOpacity(0.5),
                     blurRadius: 12,
                   ),
@@ -495,14 +528,14 @@ class _ControlScreenState extends State<ControlScreen>
         height: 60,
         decoration: BoxDecoration(
           color: isPressed
-              ? const Color(0xFFFF4444)
+              ? const Color(0xFF8B0000)
               : Colors.black.withOpacity(0.6),
           borderRadius: BorderRadius.circular(30),
           border: Border.all(color: Colors.white.withOpacity(0.3), width: 1),
           boxShadow: isPressed
               ? [
                   BoxShadow(
-                    color: const Color(0xFFFF4444).withOpacity(0.5),
+                    color: const Color(0xFF8B0000).withOpacity(0.5),
                     blurRadius: 15,
                   ),
                 ]
