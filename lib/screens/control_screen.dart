@@ -1,10 +1,9 @@
 import 'dart:async';
-import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:network_info_plus/network_info_plus.dart';
 import 'package:http/http.dart' as http;
+import 'dart:io';
 import 'package:path_provider/path_provider.dart';
 import '../services/udp_service.dart';
 
@@ -34,7 +33,7 @@ class _ControlScreenState extends State<ControlScreen>
   bool isHornActive = false;
   bool isLightsActive = false;
   bool isRadioActive = false;
-  bool isRecording = false;
+  bool _isPhotoTaking = false; // для визуального эффекта
 
   // Движение
   bool forwardPressed = false;
@@ -44,6 +43,7 @@ class _ControlScreenState extends State<ControlScreen>
 
   final String _streamUrl = 'http://192.168.4.1:81/stream';
   final String _captureUrl = 'http://192.168.4.1:81/capture';
+  final String _startCameraUrl = 'http://192.168.4.1:81/start';
 
   @override
   void initState() {
@@ -51,10 +51,6 @@ class _ControlScreenState extends State<ControlScreen>
     WidgetsBinding.instance.addObserver(this);
     _udpService.start();
     _checkWifiAndInit();
-
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-    });
   }
 
   Future<void> _checkWifiAndInit() async {
@@ -69,7 +65,25 @@ class _ControlScreenState extends State<ControlScreen>
       } catch (e) {}
       await Future.delayed(const Duration(milliseconds: 500));
     }
-    _initWebView();
+
+    if (_wifiConnected) {
+      _startCamera();
+    }
+
+    Future.delayed(const Duration(seconds: 2), () {
+      _initWebView();
+    });
+  }
+
+  Future<void> _startCamera() async {
+    try {
+      final response = await http
+          .get(Uri.parse(_startCameraUrl))
+          .timeout(const Duration(seconds: 3));
+      print('Камера запущена: ${response.statusCode}');
+    } catch (e) {
+      print('Ошибка запуска камеры: $e');
+    }
   }
 
   @override
@@ -79,6 +93,7 @@ class _ControlScreenState extends State<ControlScreen>
       Future.delayed(const Duration(milliseconds: 500), () {
         _webViewController?.reload();
       });
+      _startCamera();
     }
   }
 
@@ -91,24 +106,11 @@ class _ControlScreenState extends State<ControlScreen>
         <style>
             * { margin: 0; padding: 0; box-sizing: border-box; }
             body { background: black; overflow: hidden; }
-            .container {
-                position: fixed;
-                top: 0;
-                left: 0;
-                width: 100%;
-                height: 100%;
-                display: flex;
-                justify-content: center;
-                align-items: center;
-                background: black;
-            }
             img { width: 100%; height: 100%; object-fit: cover; }
         </style>
     </head>
     <body>
-        <div class="container">
-            <img id="videoImg" src="$_streamUrl" />
-        </div>
+        <img id="videoImg" src="$_streamUrl" />
         <script>
             var img = document.getElementById('videoImg');
             img.onerror = function() {
@@ -128,14 +130,11 @@ class _ControlScreenState extends State<ControlScreen>
       ..enableZoom(false)
       ..setNavigationDelegate(
         NavigationDelegate(
-          onPageStarted: (String url) {
-            setState(() => _isLoading = true);
-          },
-          onPageFinished: (String url) {
+          onPageStarted: (String url) => setState(() => _isLoading = true),
+          onPageFinished: (String url) => setState(() => _isLoading = false),
+          onWebResourceError: (error) {
             setState(() => _isLoading = false);
-          },
-          onWebResourceError: (WebResourceError error) {
-            setState(() => _isLoading = false);
+            print('WebView ошибка: ${error.description}');
           },
         ),
       )
@@ -157,33 +156,34 @@ class _ControlScreenState extends State<ControlScreen>
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(message),
-        backgroundColor: const Color(0xFF8B0000), // темно-красный
+        backgroundColor: const Color(0xFF8B0000),
         duration: const Duration(seconds: 2),
       ),
     );
   }
 
-  // Функция для фото
   Future<void> _takePhoto() async {
     if (!_wifiConnected) {
       _showSnackBar('❌ Нет подключения к WiFi');
       return;
     }
 
+    // Визуальный эффект: кнопка мигает
+    setState(() => _isPhotoTaking = true);
+    await Future.delayed(const Duration(milliseconds: 200));
+    setState(() => _isPhotoTaking = false);
+
     try {
       _showSnackBar('📸 Делаем фото...');
 
       final response = await http
-          .get(
-            Uri.parse(_captureUrl),
-          )
+          .get(Uri.parse(_captureUrl))
           .timeout(const Duration(seconds: 5));
 
       if (response.statusCode == 200) {
         final timestamp = DateTime.now().millisecondsSinceEpoch;
         final fileName = 'drivebot_$timestamp.jpg';
 
-        // Сохраняем в папку DriveBot
         final directory = await getApplicationDocumentsDirectory();
         final driveBotDir = Directory('${directory.path}/DriveBot');
         if (!await driveBotDir.exists()) {
@@ -193,7 +193,7 @@ class _ControlScreenState extends State<ControlScreen>
         final file = File(filePath);
         await file.writeAsBytes(response.bodyBytes);
 
-        _showSnackBar('📸 Фото сохранено в папку DriveBot');
+        _showSnackBar('📸 Фото сохранено!');
       } else {
         _showSnackBar('❌ Ошибка: ${response.statusCode}');
       }
@@ -251,7 +251,6 @@ class _ControlScreenState extends State<ControlScreen>
             Positioned.fill(
               child: WebViewWidget(controller: _webViewController!),
             ),
-
           if (_isLoading && _webViewController != null)
             Container(
               color: Colors.black.withOpacity(0.7),
@@ -259,7 +258,6 @@ class _ControlScreenState extends State<ControlScreen>
                 child: CircularProgressIndicator(color: Color(0xFF8B0000)),
               ),
             ),
-
           if (!_wifiConnected)
             Container(
               color: Colors.black.withOpacity(0.8),
@@ -371,7 +369,7 @@ class _ControlScreenState extends State<ControlScreen>
             ),
           ),
 
-          // Выпадающее меню
+          // Выпадающее меню (без записи видео)
           if (_isMenuOpen)
             Positioned(
               bottom: 70,
@@ -413,18 +411,9 @@ class _ControlScreenState extends State<ControlScreen>
                     ),
                     const SizedBox(width: 12),
                     _buildMenuItem(
-                      icon: Icons.fiber_manual_record,
-                      isActive: isRecording,
-                      isRed: true,
-                      onTap: () {
-                        setState(() => isRecording = !isRecording);
-                        _showSnackBar('⏺ Запись в разработке');
-                      },
-                    ),
-                    const SizedBox(width: 12),
-                    _buildMenuItem(
                       icon: Icons.camera_alt,
-                      isActive: false,
+                      isActive: _isPhotoTaking, // мигает при нажатии
+                      isRed: true,
                       onTap: _takePhoto,
                     ),
                   ],
