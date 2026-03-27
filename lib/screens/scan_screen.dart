@@ -101,7 +101,7 @@ class _ScanScreenState extends State<ScanScreen> {
     });
 
     try {
-      final connection = await flutterReactiveBle.connectToDevice(
+      final connection = flutterReactiveBle.connectToDevice(
         id: device.id,
         connectionTimeout: const Duration(seconds: 3),
       );

@@ -17,7 +17,7 @@ dependencies:
   permission_handler: ^11.3.1
   
   # Информация о WiFi
-  network_info_plus: ^6.0.3
+ 
   
   # WebView для видео
   webview_flutter: ^4.8.0
@@ -33,6 +33,7 @@ dependencies:
   
   # Иконки
   cupertino_icons: ^1.0.8
+
 
 dev_dependencies:
   flutter_test:

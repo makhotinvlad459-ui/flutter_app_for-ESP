@@ -1,8 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
-import 'package:network_info_plus/network_info_plus.dart';
-import 'package:http/http.dart' as http;
 import 'dart:io';
 import 'package:path_provider/path_provider.dart';
 import '../services/udp_service.dart';
@@ -29,21 +29,17 @@ class _ControlScreenState extends State<ControlScreen>
   bool _isMenuOpen = false;
   bool _wifiConnected = false;
 
-  // Состояния кнопок
   bool isHornActive = false;
   bool isLightsActive = false;
   bool isRadioActive = false;
-  bool _isPhotoTaking = false; // для визуального эффекта
+  bool _isPhotoTaking = false;
 
-  // Движение
   bool forwardPressed = false;
   bool backwardPressed = false;
   bool leftPressed = false;
   bool rightPressed = false;
 
   final String _streamUrl = 'http://192.168.4.1:81/stream';
-  final String _captureUrl = 'http://192.168.4.1:81/capture';
-  final String _startCameraUrl = 'http://192.168.4.1:81/start';
 
   @override
   void initState() {
@@ -51,39 +47,17 @@ class _ControlScreenState extends State<ControlScreen>
     WidgetsBinding.instance.addObserver(this);
     _udpService.start();
     _checkWifiAndInit();
-  }
 
-  Future<void> _checkWifiAndInit() async {
-    for (int i = 0; i < 10; i++) {
-      try {
-        final info = NetworkInfo();
-        final wifiName = await info.getWifiName();
-        if (wifiName != null && wifiName.contains('DriveBot_CAM')) {
-          _wifiConnected = true;
-          break;
-        }
-      } catch (e) {}
-      await Future.delayed(const Duration(milliseconds: 500));
-    }
-
-    if (_wifiConnected) {
-      _startCamera();
-    }
-
-    Future.delayed(const Duration(seconds: 2), () {
-      _initWebView();
+    // Полноэкранный режим
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     });
   }
 
-  Future<void> _startCamera() async {
-    try {
-      final response = await http
-          .get(Uri.parse(_startCameraUrl))
-          .timeout(const Duration(seconds: 3));
-      print('Камера запущена: ${response.statusCode}');
-    } catch (e) {
-      print('Ошибка запуска камеры: $e');
-    }
+  Future<void> _checkWifiAndInit() async {
+    await Future.delayed(const Duration(seconds: 2));
+    _wifiConnected = true;
+    _initWebView();
   }
 
   @override
@@ -93,7 +67,6 @@ class _ControlScreenState extends State<ControlScreen>
       Future.delayed(const Duration(milliseconds: 500), () {
         _webViewController?.reload();
       });
-      _startCamera();
     }
   }
 
@@ -110,13 +83,28 @@ class _ControlScreenState extends State<ControlScreen>
         </style>
     </head>
     <body>
-        <img id="videoImg" src="$_streamUrl" />
+        <img id="videoImg" src="$_streamUrl" crossorigin="anonymous" />
         <script>
             var img = document.getElementById('videoImg');
             img.onerror = function() {
                 setTimeout(function() {
                     img.src = "$_streamUrl?t=" + new Date().getTime();
                 }, 1000);
+            };
+            
+            window.captureFrame = function() {
+                var img = document.getElementById('videoImg');
+                if (!img || !img.complete || img.naturalWidth === 0) {
+                    setTimeout(function() { window.captureFrame(); }, 200);
+                    return;
+                }
+                var canvas = document.createElement('canvas');
+                canvas.width = img.naturalWidth;
+                canvas.height = img.naturalHeight;
+                var ctx = canvas.getContext('2d');
+                ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                var dataUrl = canvas.toDataURL('image/jpeg', 0.9);
+                window.capture.postMessage(dataUrl);
             };
         </script>
     </body>
@@ -130,15 +118,40 @@ class _ControlScreenState extends State<ControlScreen>
       ..enableZoom(false)
       ..setNavigationDelegate(
         NavigationDelegate(
-          onPageStarted: (String url) => setState(() => _isLoading = true),
-          onPageFinished: (String url) => setState(() => _isLoading = false),
+          onPageStarted: (url) => setState(() => _isLoading = true),
+          onPageFinished: (url) => setState(() => _isLoading = false),
           onWebResourceError: (error) {
             setState(() => _isLoading = false);
             print('WebView ошибка: ${error.description}');
           },
         ),
       )
+      ..addJavaScriptChannel(
+        'capture',
+        onMessageReceived: (JavaScriptMessage message) {
+          _saveCapturedPhoto(message.message);
+        },
+      )
       ..loadHtmlString(htmlContent);
+  }
+
+  Future<void> _saveCapturedPhoto(String dataUrl) async {
+    try {
+      final base64 = dataUrl.split(',').last;
+      final bytes = base64Decode(base64);
+      final timestamp = DateTime.now().millisecondsSinceEpoch;
+      final fileName = 'drivebot_$timestamp.jpg';
+      final directory = await getApplicationDocumentsDirectory();
+      final driveBotDir = Directory('${directory.path}/DriveBot');
+      if (!await driveBotDir.exists())
+        await driveBotDir.create(recursive: true);
+      final file = File('${driveBotDir.path}/$fileName');
+      await file.writeAsBytes(bytes);
+      _showSnackBar('📸 Фото сохранено!');
+    } catch (e) {
+      print('Ошибка сохранения фото: $e');
+      _showSnackBar('❌ Ошибка сохранения');
+    }
   }
 
   @override
@@ -148,9 +161,7 @@ class _ControlScreenState extends State<ControlScreen>
     super.dispose();
   }
 
-  void _sendCommand(String command) {
-    _udpService.sendCommand(command);
-  }
+  void _sendCommand(String command) => _udpService.sendCommand(command);
 
   void _showSnackBar(String message) {
     ScaffoldMessenger.of(context).showSnackBar(
@@ -168,39 +179,12 @@ class _ControlScreenState extends State<ControlScreen>
       return;
     }
 
-    // Визуальный эффект: кнопка мигает
     setState(() => _isPhotoTaking = true);
     await Future.delayed(const Duration(milliseconds: 200));
     setState(() => _isPhotoTaking = false);
 
-    try {
-      _showSnackBar('📸 Делаем фото...');
-
-      final response = await http
-          .get(Uri.parse(_captureUrl))
-          .timeout(const Duration(seconds: 5));
-
-      if (response.statusCode == 200) {
-        final timestamp = DateTime.now().millisecondsSinceEpoch;
-        final fileName = 'drivebot_$timestamp.jpg';
-
-        final directory = await getApplicationDocumentsDirectory();
-        final driveBotDir = Directory('${directory.path}/DriveBot');
-        if (!await driveBotDir.exists()) {
-          await driveBotDir.create(recursive: true);
-        }
-        final filePath = '${driveBotDir.path}/$fileName';
-        final file = File(filePath);
-        await file.writeAsBytes(response.bodyBytes);
-
-        _showSnackBar('📸 Фото сохранено!');
-      } else {
-        _showSnackBar('❌ Ошибка: ${response.statusCode}');
-      }
-    } catch (e) {
-      print('Ошибка фото: $e');
-      _showSnackBar('❌ Ошибка: $e');
-    }
+    _showSnackBar('📸 Делаем фото...');
+    await _webViewController?.runJavaScript('captureFrame();');
   }
 
   void _handleMovement(String direction, bool isPressed) {
@@ -237,7 +221,6 @@ class _ControlScreenState extends State<ControlScreen>
     else if (leftPressed)
       command = 'LEFT';
     else if (rightPressed) command = 'RIGHT';
-
     _sendCommand(command);
   }
 
@@ -251,6 +234,7 @@ class _ControlScreenState extends State<ControlScreen>
             Positioned.fill(
               child: WebViewWidget(controller: _webViewController!),
             ),
+
           if (_isLoading && _webViewController != null)
             Container(
               color: Colors.black.withOpacity(0.7),
@@ -258,6 +242,7 @@ class _ControlScreenState extends State<ControlScreen>
                 child: CircularProgressIndicator(color: Color(0xFF8B0000)),
               ),
             ),
+
           if (!_wifiConnected)
             Container(
               color: Colors.black.withOpacity(0.8),
@@ -273,9 +258,7 @@ class _ControlScreenState extends State<ControlScreen>
                     ),
                     const SizedBox(height: 20),
                     ElevatedButton(
-                      onPressed: () {
-                        _checkWifiAndInit();
-                      },
+                      onPressed: () => _checkWifiAndInit(),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: const Color(0xFF8B0000),
                       ),
@@ -334,7 +317,8 @@ class _ControlScreenState extends State<ControlScreen>
                     color: Colors.black.withOpacity(0.7),
                     borderRadius: BorderRadius.circular(30),
                     border: Border.all(
-                        color: const Color(0xFF8B0000).withOpacity(0.5)),
+                      color: const Color(0xFF8B0000).withOpacity(0.5),
+                    ),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -369,7 +353,7 @@ class _ControlScreenState extends State<ControlScreen>
             ),
           ),
 
-          // Выпадающее меню (без записи видео)
+          // Выпадающее меню
           if (_isMenuOpen)
             Positioned(
               bottom: 70,
@@ -391,9 +375,7 @@ class _ControlScreenState extends State<ControlScreen>
                     _buildMenuItem(
                       icon: Icons.lightbulb,
                       isActive: isLightsActive,
-                      onTap: () {
-                        _sendCommand('LIGHTS_BLINK');
-                      },
+                      onTap: () => _sendCommand('LIGHTS_BLINK'),
                       onLongPress: () {
                         setState(() => isLightsActive = !isLightsActive);
                         _sendCommand(
@@ -411,9 +393,15 @@ class _ControlScreenState extends State<ControlScreen>
                     ),
                     const SizedBox(width: 12),
                     _buildMenuItem(
-                      icon: Icons.camera_alt,
-                      isActive: _isPhotoTaking, // мигает при нажатии
+                      icon: Icons.fiber_manual_record,
+                      isActive: false,
                       isRed: true,
+                      onTap: () => _showSnackBar('⏺ Запись в разработке'),
+                    ),
+                    const SizedBox(width: 12),
+                    _buildMenuItem(
+                      icon: Icons.camera_alt,
+                      isActive: _isPhotoTaking,
                       onTap: _takePhoto,
                     ),
                   ],
@@ -481,12 +469,18 @@ class _ControlScreenState extends State<ControlScreen>
       onTap: onTap,
       onLongPress: onLongPress,
       child: Container(
-        padding: const EdgeInsets.all(8),
+        padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: isActive
-              ? (isRed ? Colors.red : const Color(0xFF8B0000))
-              : Colors.transparent,
+          gradient: const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color(0xFF4A1C2C), Color(0xFF2D0F1A)],
+          ),
           shape: BoxShape.circle,
+          border: Border.all(
+            color: const Color(0xFF8B0000).withOpacity(0.5),
+            width: 1,
+          ),
           boxShadow: isActive
               ? [
                   BoxShadow(
@@ -499,7 +493,7 @@ class _ControlScreenState extends State<ControlScreen>
         ),
         child: Icon(
           icon,
-          color: isActive ? Colors.white : Colors.white54,
+          color: isActive ? Colors.white : Colors.white70,
           size: 28,
         ),
       ),
@@ -512,7 +506,8 @@ class _ControlScreenState extends State<ControlScreen>
       onTapDown: (_) => onDown?.call(),
       onTapUp: (_) => onUp?.call(),
       onTapCancel: () => onUp?.call(),
-      child: Container(
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 100),
         width: 60,
         height: 60,
         decoration: BoxDecoration(

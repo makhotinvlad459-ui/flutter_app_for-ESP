@@ -1,7 +1,5 @@
 import 'package:flutter/material.dart';
-import 'dart:io';
-import 'package:path_provider/path_provider.dart';
-import 'package:permission_handler/permission_handler.dart';
+import 'photo_gallery.dart';
 
 class MenuScreen extends StatefulWidget {
   final String deviceId;
@@ -18,25 +16,6 @@ class MenuScreen extends StatefulWidget {
 }
 
 class _MenuScreenState extends State<MenuScreen> {
-  Future<void> _openFolder() async {
-    final directory = await getApplicationDocumentsDirectory();
-    final driveBotDir = Directory('${directory.path}/DriveBot');
-    if (!await driveBotDir.exists()) {
-      await driveBotDir.create(recursive: true);
-    }
-    _showSnackBar('📁 Папка: ${driveBotDir.path}');
-  }
-
-  void _showSnackBar(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: const Color(0xFF8B0000),
-        duration: const Duration(seconds: 3),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -46,6 +25,7 @@ class _MenuScreenState extends State<MenuScreen> {
           padding: const EdgeInsets.all(20.0),
           child: Column(
             children: [
+              // Заголовок
               Container(
                 margin: const EdgeInsets.only(bottom: 30),
                 child: Column(
@@ -66,6 +46,8 @@ class _MenuScreenState extends State<MenuScreen> {
                   ],
                 ),
               ),
+
+              // Информация об устройстве
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(20),
@@ -73,32 +55,41 @@ class _MenuScreenState extends State<MenuScreen> {
                   color: const Color(0xFF2A2A2A),
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(
-                      color: const Color(0xFF8B0000).withOpacity(0.3)),
+                    color: const Color(0xFF8B0000).withOpacity(0.3),
+                  ),
                 ),
                 child: Column(
                   children: [
-                    const Icon(Icons.bluetooth_connected,
-                        color: Color(0xFF8B0000), size: 48),
+                    const Icon(
+                      Icons.bluetooth_connected,
+                      color: Color(0xFF8B0000),
+                      size: 48,
+                    ),
                     const SizedBox(height: 10),
                     Text(
                       widget.deviceName,
                       style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold),
+                        color: Colors.white,
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                     const SizedBox(height: 5),
                     Text(
                       widget.deviceId,
                       style: TextStyle(
-                          color: Colors.grey[400],
-                          fontSize: 12,
-                          fontFamily: 'Courier New'),
+                        color: Colors.grey[400],
+                        fontSize: 12,
+                        fontFamily: 'Courier New',
+                      ),
                     ),
                   ],
                 ),
               ),
+
               const SizedBox(height: 30),
+
+              // Кнопки меню
               Expanded(
                 child: GridView.count(
                   crossAxisCount: 2,
@@ -107,7 +98,7 @@ class _MenuScreenState extends State<MenuScreen> {
                   childAspectRatio: 1.1,
                   children: [
                     _buildMenuItem(
-                      icon: '🎮',
+                      icon: Icons.gamepad,
                       title: 'Ручное\nуправление',
                       onTap: () {
                         Navigator.pushNamed(
@@ -121,24 +112,34 @@ class _MenuScreenState extends State<MenuScreen> {
                       },
                     ),
                     _buildMenuItem(
-                      icon: '🤖',
+                      icon: Icons.smart_toy,
                       title: 'Автономный\nрежим',
-                      onTap: () => _showComingSoon(context),
+                      onTap: () => _showComingSoon(),
                     ),
                     _buildMenuItem(
-                      icon: '⚙️',
+                      icon: Icons.settings,
                       title: 'Настройки',
-                      onTap: () => _showComingSoon(context),
+                      onTap: () => _showComingSoon(),
                     ),
                     _buildMenuItem(
-                      icon: '🖼️',
+                      icon: Icons.photo_library,
                       title: 'Фото',
-                      onTap: _openFolder,
+                      onTap: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (context) => const PhotoGallery(),
+                          ),
+                        );
+                      },
                     ),
                   ],
                 ),
               ),
+
               const SizedBox(height: 20),
+
+              // Кнопка отключения
               SizedBox(
                 width: double.infinity,
                 child: ElevatedButton(
@@ -148,16 +149,19 @@ class _MenuScreenState extends State<MenuScreen> {
                     foregroundColor: Colors.white,
                     padding: const EdgeInsets.symmetric(vertical: 18),
                     shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12)),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
                   ),
                   child: const Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Icon(Icons.power_settings_new),
                       SizedBox(width: 12),
-                      Text('ОТКЛЮЧИТЬСЯ',
-                          style: TextStyle(
-                              fontSize: 16, fontWeight: FontWeight.bold)),
+                      Text(
+                        'ОТКЛЮЧИТЬСЯ',
+                        style: TextStyle(
+                            fontSize: 16, fontWeight: FontWeight.bold),
+                      ),
                     ],
                   ),
                 ),
@@ -170,7 +174,7 @@ class _MenuScreenState extends State<MenuScreen> {
   }
 
   Widget _buildMenuItem({
-    required String icon,
+    required IconData icon,
     required String title,
     required VoidCallback onTap,
   }) {
@@ -185,18 +189,21 @@ class _MenuScreenState extends State<MenuScreen> {
           ),
           borderRadius: BorderRadius.circular(15),
           border: Border.all(
-              color: const Color(0xFF8B0000).withOpacity(0.5), width: 1),
+            color: const Color(0xFF8B0000).withOpacity(0.5),
+            width: 1,
+          ),
           boxShadow: [
             BoxShadow(
-                color: const Color(0xFF8B0000).withOpacity(0.3),
-                blurRadius: 8,
-                offset: const Offset(0, 4)),
+              color: const Color(0xFF8B0000).withOpacity(0.3),
+              blurRadius: 8,
+              offset: const Offset(0, 4),
+            ),
           ],
         ),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Text(icon, style: const TextStyle(fontSize: 36)),
+            Icon(icon, color: const Color(0xFF8B0000), size: 36),
             const SizedBox(height: 12),
             Text(
               title,
@@ -207,9 +214,10 @@ class _MenuScreenState extends State<MenuScreen> {
                 fontWeight: FontWeight.w600,
                 shadows: [
                   Shadow(
-                      blurRadius: 4,
-                      color: Colors.black26,
-                      offset: Offset(1, 1))
+                    blurRadius: 4,
+                    color: Colors.black26,
+                    offset: Offset(1, 1),
+                  ),
                 ],
               ),
             ),
@@ -219,14 +227,13 @@ class _MenuScreenState extends State<MenuScreen> {
     );
   }
 
-  void _showComingSoon(BuildContext context) {
+  void _showComingSoon() {
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: const Text('В разработке'),
-        backgroundColor: const Color(0xFF8B0000),
+      const SnackBar(
+        content: Text('В разработке'),
+        backgroundColor: Color(0xFF8B0000),
         behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-        duration: const Duration(seconds: 2),
+        duration: Duration(seconds: 2),
       ),
     );
   }
